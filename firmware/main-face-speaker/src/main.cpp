@@ -5,13 +5,14 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <WebSocketsClient.h>
 #include <driver/i2s.h>
 #include <FS.h>
 #include <LittleFS.h>
 #include <math.h>
 
 /*
-  Mascobot TFT bear-face screen test
+  Mascobot main face + speaker firmware
 
   Wiring:
   TFT SCK/SCLK  -> ESP32 GPIO 13
@@ -42,13 +43,22 @@
 // ACK URL becomes:
 //   {MAIN_ACK_BASE_URL}/{commandId}/ack
 // ============================================================
-constexpr bool ENABLE_BACKEND_COMMANDS = true;
+constexpr bool ENABLE_BACKEND_COMMANDS = false;
+constexpr bool ENABLE_BACKEND_LIVE_STREAM = true;
 constexpr const char* WIFI_SSID = "BiBo FPT";
 constexpr const char* WIFI_PASSWORD = "huynhdankhuong1";
 constexpr const char* MAIN_DEVICE_ID = "main-01";
-constexpr const char* MAIN_COMMAND_URL = "http://192.168.1.42:5001/api/v1/mascobot/main/main-01/command";
-constexpr const char* MAIN_ACK_BASE_URL = "http://192.168.1.42:5001/api/v1/mascobot/main/main-01/command";
+constexpr const char* MAIN_COMMAND_URL = "http://192.168.1.48:5001/api/v1/mascobot/main/main-01/command";
+constexpr const char* MAIN_ACK_BASE_URL = "http://192.168.1.48:5001/api/v1/mascobot/main/main-01/command";
 constexpr uint32_t COMMAND_POLL_MS = 1000;
+constexpr const char* LIVE_WS_HOST = "192.168.1.48";
+constexpr uint16_t LIVE_WS_PORT = 5001;
+constexpr const char* LIVE_SESSION_ID = "live-test-01";
+constexpr uint32_t LIVE_STREAM_TIMEOUT_MS = 250;
+constexpr uint32_t LIVE_SAMPLE_RATE = 24000;
+constexpr size_t LIVE_AUDIO_QUEUE_CAPACITY = 24;
+constexpr size_t LIVE_AUDIO_QUEUE_MAX_BYTES = 4096;
+constexpr size_t LIVE_AUDIO_PREBUFFER_CHUNKS = 4;
 
 #define TFT_CS    9
 #define TFT_DC    11
@@ -100,6 +110,20 @@ volatile int mouthLevel = 0; // 0 closed, 100 max open
 int lastDrawnMouthLevel = -1;
 volatile bool backendReady = false;
 volatile bool backendSpeaking = false;
+volatile uint32_t lastLiveChunkMs = 0;
+WebSocketsClient liveSocket;
+bool liveSocketConnected = false;
+
+struct LiveAudioChunk {
+  size_t length = 0;
+  uint8_t data[LIVE_AUDIO_QUEUE_MAX_BYTES];
+};
+
+LiveAudioChunk liveAudioQueue[LIVE_AUDIO_QUEUE_CAPACITY];
+size_t liveAudioQueueHead = 0;
+size_t liveAudioQueueTail = 0;
+size_t liveAudioQueueCount = 0;
+bool livePlaybackPrimed = false;
 
 struct WavInfo {
   uint32_t sampleRate = 0;
@@ -694,21 +718,24 @@ void playWavFile(const char* path) {
   Serial.println("[WAV] Playback done");
 }
 
+String liveMainPath() {
+  return String("/ws/mascobot/live/main/") + LIVE_SESSION_ID + "/" + MAIN_DEVICE_ID;
+}
+
 bool backendConfigLooksReady() {
   return strcmp(WIFI_SSID, "YOUR_WIFI_SSID") != 0 &&
          strcmp(WIFI_PASSWORD, "YOUR_WIFI_PASSWORD") != 0 &&
-         strstr(MAIN_COMMAND_URL, "http") == MAIN_COMMAND_URL &&
-         strstr(MAIN_ACK_BASE_URL, "http") == MAIN_ACK_BASE_URL;
+         strlen(LIVE_WS_HOST) > 0;
 }
 
 void connectWiFi() {
-  if (!ENABLE_BACKEND_COMMANDS) {
+  if (!ENABLE_BACKEND_COMMANDS && !ENABLE_BACKEND_LIVE_STREAM) {
     return;
   }
 
   if (!backendConfigLooksReady()) {
     Serial.println("[WiFi] Backend mode enabled, but Wi-Fi/backend placeholders are not configured.");
-    Serial.println("[WiFi] Edit WIFI_SSID, WIFI_PASSWORD, MAIN_COMMAND_URL, and MAIN_ACK_BASE_URL.");
+    Serial.println("[WiFi] Edit WIFI_SSID, WIFI_PASSWORD, and LIVE_WS_HOST.");
     return;
   }
 
@@ -733,6 +760,129 @@ void connectWiFi() {
     backendReady = false;
     Serial.println("[WiFi] Connect timeout; backend polling disabled until reconnect.");
   }
+}
+
+void playLivePcmChunk(const uint8_t* payload, size_t length) {
+  if (!speakerReady || length < sizeof(int16_t)) {
+    return;
+  }
+
+  const size_t sampleCount = length / sizeof(int16_t);
+  const int16_t* samples = reinterpret_cast<const int16_t*>(payload);
+  uint32_t sumAbs = 0;
+
+  for (size_t i = 0; i < sampleCount; i++) {
+    sumAbs += abs(samples[i]);
+  }
+
+  const uint32_t avgAbs = sampleCount > 0 ? sumAbs / sampleCount : 0;
+  mouthLevel = constrain((int)(avgAbs / 75), 0, 100);
+
+  size_t bytesWritten = 0;
+  i2s_write(I2S_NUM_0, payload, sampleCount * sizeof(int16_t), &bytesWritten, pdMS_TO_TICKS(20));
+  lastLiveChunkMs = millis();
+  backendSpeaking = true;
+}
+
+void enqueueLivePcmChunk(const uint8_t* payload, size_t length) {
+  if (!payload || length < sizeof(int16_t)) {
+    return;
+  }
+
+  if (length > LIVE_AUDIO_QUEUE_MAX_BYTES) {
+    Serial.printf("[LIVE] Drop oversized chunk len=%u max=%u\n",
+                  static_cast<unsigned>(length),
+                  static_cast<unsigned>(LIVE_AUDIO_QUEUE_MAX_BYTES));
+    return;
+  }
+
+  if (liveAudioQueueCount >= LIVE_AUDIO_QUEUE_CAPACITY) {
+    Serial.println("[LIVE] Drop chunk queue full");
+    return;
+  }
+
+  LiveAudioChunk& slot = liveAudioQueue[liveAudioQueueTail];
+  memcpy(slot.data, payload, length);
+  slot.length = length;
+  liveAudioQueueTail = (liveAudioQueueTail + 1) % LIVE_AUDIO_QUEUE_CAPACITY;
+  liveAudioQueueCount++;
+}
+
+void resetLiveAudioQueue() {
+  liveAudioQueueHead = 0;
+  liveAudioQueueTail = 0;
+  liveAudioQueueCount = 0;
+  livePlaybackPrimed = false;
+  for (size_t i = 0; i < LIVE_AUDIO_QUEUE_CAPACITY; i++) {
+    liveAudioQueue[i].length = 0;
+  }
+}
+
+void drainLiveAudioQueue() {
+  if (liveAudioQueueCount == 0) {
+    livePlaybackPrimed = false;
+    return;
+  }
+
+  if (!livePlaybackPrimed) {
+    if (liveAudioQueueCount < LIVE_AUDIO_PREBUFFER_CHUNKS) {
+      return;
+    }
+    livePlaybackPrimed = true;
+  }
+
+  LiveAudioChunk& slot = liveAudioQueue[liveAudioQueueHead];
+  playLivePcmChunk(slot.data, slot.length);
+  slot.length = 0;
+  liveAudioQueueHead = (liveAudioQueueHead + 1) % LIVE_AUDIO_QUEUE_CAPACITY;
+  liveAudioQueueCount--;
+}
+
+void onLiveSocketEvent(WStype_t type, uint8_t* payload, size_t length) {
+  switch (type) {
+    case WStype_CONNECTED:
+      liveSocketConnected = true;
+      backendReady = true;
+      resetLiveAudioQueue();
+      setSpeakerSampleRate(LIVE_SAMPLE_RATE);
+      Serial.printf("[LIVE] Connected to %s\n",
+                    payload ? reinterpret_cast<const char*>(payload) : "(unknown)");
+      break;
+    case WStype_DISCONNECTED:
+      liveSocketConnected = false;
+      backendSpeaking = false;
+      mouthLevel = 0;
+      resetLiveAudioQueue();
+      Serial.println("[LIVE] Disconnected");
+      break;
+    case WStype_TEXT:
+      Serial.printf("[LIVE] Text: %.*s\n", static_cast<int>(length),
+                    payload ? reinterpret_cast<const char*>(payload) : "");
+      break;
+    case WStype_BIN:
+      enqueueLivePcmChunk(payload, length);
+      break;
+    default:
+      break;
+  }
+}
+
+void ensureLiveSocket() {
+  if (!ENABLE_BACKEND_LIVE_STREAM || WiFi.status() != WL_CONNECTED || liveSocketConnected) {
+    return;
+  }
+
+  static uint32_t lastAttemptMs = 0;
+  if (millis() - lastAttemptMs < 2000) {
+    return;
+  }
+  lastAttemptMs = millis();
+
+  Serial.printf("[LIVE] Connecting ws://%s:%u%s\n", LIVE_WS_HOST, LIVE_WS_PORT, liveMainPath().c_str());
+  liveSocket.begin(LIVE_WS_HOST, LIVE_WS_PORT, liveMainPath().c_str());
+  liveSocket.onEvent(onLiveSocketEvent);
+  liveSocket.setReconnectInterval(2000);
+  liveSocket.enableHeartbeat(15000, 3000, 2);
 }
 
 bool readStreamExact(Stream& stream, uint8_t* buffer, size_t length) {
@@ -1027,6 +1177,30 @@ void handleBackendCommand(const BackendCommand& command) {
 }
 
 void speakerTask(void*) {
+  if (ENABLE_BACKEND_LIVE_STREAM) {
+    setSpeakerSampleRate(LIVE_SAMPLE_RATE);
+    while (true) {
+      if (WiFi.status() != WL_CONNECTED) {
+        backendReady = false;
+        connectWiFi();
+      }
+
+      if (backendReady) {
+        ensureLiveSocket();
+        liveSocket.loop();
+        drainLiveAudioQueue();
+      }
+
+      if (backendSpeaking && (millis() - lastLiveChunkMs > LIVE_STREAM_TIMEOUT_MS)) {
+        backendSpeaking = false;
+        mouthLevel = 0;
+        resetLiveAudioQueue();
+      }
+
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+  }
+
   if (ENABLE_BACKEND_COMMANDS) {
     while (true) {
       if (WiFi.status() != WL_CONNECTED) {
@@ -1113,7 +1287,7 @@ void setup() {
   nextBlinkMs = millis() + 1000;
   nextBeepMs = millis() + 500;
 
-  if ((ENABLE_BACKEND_COMMANDS || ENABLE_WAV_FILE_PLAYBACK || ENABLE_CONTINUOUS_BEEP) && speakerReady) {
+  if ((ENABLE_BACKEND_LIVE_STREAM || ENABLE_BACKEND_COMMANDS || ENABLE_WAV_FILE_PLAYBACK || ENABLE_CONTINUOUS_BEEP) && speakerReady) {
     xTaskCreatePinnedToCore(speakerTask, "SpeakerTask", 8192, nullptr, 1, nullptr, 0);
   }
 }

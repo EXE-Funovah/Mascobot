@@ -1,0 +1,78 @@
+Screen:
+
+
+--- Terminal on COM3 | 115200 8-N-1
+--- Available filters and text transformations: debug, default, direct, esp32_exception_decoder, hexlify, log2file, nocontrol, printable, send_on_enter, time
+--- More details at https://bit.ly/pio-monitor-filters
+--- Quit: Ctrl+C | Menu: Ctrl+T | Help: Ctrl+T followed by Ctrl+H
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"transcript","transcript":"Hello."}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"transcript","transcript":"Hello"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"peer_ready","sessionId":"live-test-01","eyeConnected":true,"mainConnected":true,"upstreamState":"connected"}
+[LIVE] Text: {"type":"peer_waiting","sessionId":"live-test-01","eyeConnected":false,"mainConnected":true,"upstreamState":"connected"}
+[LIVE] Text: {"type":"peer_ready","sessionId":"live-test-01","eyeConnected":true,"mainConnected":true,"upstreamState":"connected"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"transcript","transcript":"Hello"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"transcript","transcript":"Hello"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[LIVE] Text: {"type":"transcript","transcript":"Can you hear me?"}
+[LIVE] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] Text: {"type":"peer_ready","sessionId":"live-test-01","eyeConnected":true,"ma
+
+
+
+Eye:
+
+ COM4 
+
+--- Terminal on COM4 | 115200 8-N-1
+--- Available filters and text transformations: debug, default, direct, esp32_exception_decoder, hexlify, log2file, nocontrol, printable, send_on_enter, time
+--- More details at https://bit.ly/pio-monitor-filters
+--- Quit: Ctrl+C | Menu: Ctrl+T | Help: Ctrl+T followed by Ctrl+H
+[WS] Text: {"type":"unmute_input","sessionId":"live-test-01"}
+[CTRL] unmute_input
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[VAD] Speech start avgAbs=722
+[LIVE] sent 384 samples avgAbs=25 muted=no state=recording
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[VAD] Speech end reason=silence recFrames=72 speechFrames=13
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[WS] Text: {"type":"mute_input","sessionId":"live-test-01"}
+[CTRL] mute_input
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[WS] Text: {"type":"transcript","transcript":"Hello"}
+[WS] Text: {"type":"unmute_input","sessionId":"live-test-01"}
+[CTRL] unmute_input
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[VAD] Speech start avgAbs=686
+[LIVE] sent 384 samples avgAbs=21 muted=no state=recording
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+[LIVE] sent 384 samples avgAbs=26 muted=no state=recording
+[VAD] Speech end reason=silence recFrames=94 speechFrames=23
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[WS] Text: {"type":"mute_input","sessionId":"live-test-01"}
+[CTRL] mute_input
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"thinking"}
+[WS] Text: {"type":"transcript","transcript":"Can you hear me?"}
+[WS] Text: {"type":"unmute_input","sessionId":"live-test-01"}
+[CTRL] unmute_input
+[WS] Text: {"type":"state","sessionId":"live-test-01","state":"listening"}
+
+
+No sound

@@ -12,7 +12,7 @@
 - MKE-K01 ESP32-S3 is now the active bring-up board for the main output stack.
 - 3.2" ILI9341 TFT works.
 - MAX98357A I2S amplifier + speaker works.
-- TFT face and speaker playback work together in `screentest`.
+- TFT face and speaker playback work together in `firmware/main-face-speaker`.
 - Mascobot mouth has a speaking mode:
   - mouth opens while audio plays
   - mouth height follows WAV chunk loudness
@@ -20,7 +20,7 @@
   - eye blinking remains independent from audio playback
 - WAV playback works from LittleFS:
   - file path in firmware: `/song.wav`
-  - repo path: `screentest/data/song.wav`
+  - repo path: `firmware/main-face-speaker/data/song.wav`
   - current tested file: `yee-yee-ass-haircut-full.wav` copied as `song.wav`
   - current WAV header: mono, 16-bit PCM, 48000 Hz, about 14.1 sec, about 1.35 MB
 - Previous tested WAV also worked:
@@ -80,7 +80,7 @@
   - INMP441 I2S microphone.
   - MAX98357A I2S amplifier + speaker.
 - Communicates with the vision/motion node over UART.
-- Current original firmware target in root `platformio.ini`:
+- Current original firmware target in legacy firmware `firmware/legacy-root-bot/platformio.ini`:
   - env: `4d_systems_esp32s3_gen4_r8n16`
   - board: `4d_systems_esp32s3_gen4_r8n16`
 - The MKE-K01 ESP32-S3 was used as a practical TFT bring-up/dev kit in this thread. It should not be treated as replacing the original project ESP32-S3 unless explicitly decided later.
@@ -192,7 +192,7 @@
 - Avoid raw audio streaming between ESP32 boards; keep audio routed through backend.
 
 ### Build milestones
-1. Preserve current `screentest` Mascobot TFT face as display baseline.
+1. Preserve current `firmware/main-face-speaker` Mascobot TFT face as display baseline.
 2. Bring up ESP32-S3-EYE onboard mic capture using its actual onboard mic pins.
 3. Send a short recorded utterance from S3-EYE to local backend.
 4. Backend returns a test `audio_url` and state command.
@@ -224,18 +224,18 @@
 ## Display / face system
 - Current screen is the 3.2" SPI ILI9341, not the older small OLED.
 - Current master branch should keep the Mascobot bear face version.
-- `screentest/` is the known-good PlatformIO bring-up project.
+- `firmware/main-face-speaker/` is the known-good PlatformIO bring-up project.
 - Later improvement path:
   - Keep Adafruit_GFX for simple vector face while prototyping.
   - Consider TFT_eSPI sprites only if animation performance becomes limiting.
   - LVGL is not needed yet; it is too heavy for the current face-only UI.
 
 ### Current screen + speaker test project
-- Project folder: `screentest/`
+- Project folder: `firmware/main-face-speaker/`
 - Main files:
-  - `screentest/platformio.ini`
-  - `screentest/src/main.cpp`
-  - `screentest/data/song.wav`
+  - `firmware/main-face-speaker/platformio.ini`
+  - `firmware/main-face-speaker/src/main.cpp`
+  - `firmware/main-face-speaker/data/song.wav`
 - Uses LittleFS:
   - `board_build.filesystem = littlefs`
 - Firmware parses WAV headers and supports:
@@ -270,9 +270,9 @@
 
 ### Current PlatformIO commands
 - `pio` is not always in PATH on this machine. Use the full PlatformIO path:
-  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -d screentest -t upload`
-  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -d screentest -t uploadfs`
-  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" device monitor -d screentest`
+  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -d firmware/main-face-speaker -t upload`
+  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -d firmware/main-face-speaker -t uploadfs`
+  - `& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" device monitor -d firmware/main-face-speaker`
 - Important:
   - upload firmware with `upload`
   - upload WAV/LittleFS data with `uploadfs`
@@ -354,7 +354,7 @@
 
 ## Verified progress
 - TFT screen works with the MKE-K01 ESP32-S3 using PlatformIO as a bring-up/dev test.
-- Original project firmware already targets another ESP32-S3 board via root `platformio.ini`.
+- Original project firmware already targets another ESP32-S3 board via legacy firmware `firmware/legacy-root-bot/platformio.ini`.
 - Known-good TFT wiring:
   - TFT SCK/SCLK -> ESP32 GPIO 13
   - TFT SDI/MOSI -> ESP32 GPIO 12
@@ -365,12 +365,12 @@
   - TFT GND -> ESP32 GND
   - TFT LED/BL -> ESP32 3V3
 - Known-good PlatformIO test project:
-  - `screentest/platformio.ini`
-  - `screentest/src/main.cpp`
+  - `firmware/main-face-speaker/platformio.ini`
+  - `firmware/main-face-speaker/src/main.cpp`
 - Current master should keep the Mascobot bear face version.
 - Fun/experimental portrait faces should stay on a separate branch, not overwrite the mascot face.
 - Speaker output now also works on MKE-K01 using MAX98357A.
-- `screentest` currently combines screen + speaker + WAV playback + speaking mouth animation.
+- `firmware/main-face-speaker` currently combines screen + speaker + WAV playback + speaking mouth animation.
 
 ## New components still needed / recommended
 
@@ -412,7 +412,7 @@
 - Rubber feet or foam tape for vibration/noise isolation.
 
 ## Next build order
-1. Preserve current `screentest` as the known-good screen+speaker+speaking-mouth baseline.
+1. Preserve current `firmware/main-face-speaker` as the known-good screen+speaker+speaking-mouth baseline.
 2. Decide whether current MKE-K01 becomes the final Main/output ESP32.
 3. Add MG90S servo test on a safe free GPIO, powered from separate 5V-ish rail with common GND.
 4. Buy/prepare multimeter + insulation + connectors before battery work.
@@ -424,3 +424,4 @@
    - backend provides response audio/state
    - Main ESP32 plays audio and animates face
 9. Build head-turn mechanism and mount the screen.
+

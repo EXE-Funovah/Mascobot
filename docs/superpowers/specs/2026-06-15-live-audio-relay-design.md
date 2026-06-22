@@ -25,7 +25,7 @@ No AI, transcription, TTS, file storage, or WAV generation is part of this stage
 
 ### ESP32-S3-EYE
 
-Current firmware in `Mascobot/eyetest/src/main.cpp`:
+Current firmware in `Mascobot/firmware/eye-ai/src/main.cpp`:
 
 - records ~2.5 second WAV clips
 - base64-encodes them
@@ -35,7 +35,7 @@ This is too high-latency for real-time lip-sync testing.
 
 ### MKE-K01
 
-Current firmware in `Mascobot/screentest/src/main.cpp`:
+Current firmware in `Mascobot/firmware/main-face-speaker/src/main.cpp`:
 
 - polls the backend for command JSON
 - downloads test WAV files by URL
@@ -118,7 +118,7 @@ mono
 
 ## Firmware Changes
 
-### ESP32-S3-EYE (`Mascobot/eyetest`)
+### ESP32-S3-EYE (`Mascobot/firmware/eye-ai`)
 
 Replace the current record-and-upload batch path with:
 
@@ -135,7 +135,7 @@ Behavior rules:
 - reconnect automatically on socket drop
 - continue capture/send while connected
 
-### MKE-K01 (`Mascobot/screentest`)
+### MKE-K01 (`Mascobot/firmware/main-face-speaker`)
 
 Add live relay mode while preserving existing display/audio code:
 
@@ -274,3 +274,4 @@ Mitigation:
 - audio persistence
 - production auth/security hardening
 - internet/cloud deployment beyond local LAN test
+

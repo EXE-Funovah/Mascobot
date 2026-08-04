@@ -203,6 +203,13 @@
 9. Main ESP32 moves MG90S servo smoothly from target offset.
 10. Integrate power system only after bench testing rails with multimeter.
 
+### Current planned next motion feature
+- Head pan servo remains owned by the main/screen ESP32-S3.
+- Eye ESP continues sending normalized face-tracking UDP packets.
+- Initial servo rollout uses horizontal `x` only.
+- Packet loss or temporary face loss should hold the last head angle instead of snapping back to center.
+- Detailed implementation plan: `D:\Study\SP26\EXE101\MVP\docs\superpowers\plans\2026-06-29-head-servo-tracking.md`
+
 ### ESP32-S3-EYE sizing decision
 - ESP32-S3-EYE is overkill if used only as a microphone.
 - ESP32-S3-EYE is appropriate / "just right" when used for:

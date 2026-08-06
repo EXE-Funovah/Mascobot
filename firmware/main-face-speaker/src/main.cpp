@@ -1083,8 +1083,93 @@ void drawOpenMouthLevelOnCanvas(int level) {
                             min(max(faceLen(8), sw - faceLen(6)), max(faceLen(5), sh - faceLen(7))) / 2, TONGUE);
   mouthCanvas.fillCircle(mouthCanvasXFromGlobal(138), mouthCanvasYFromGlobal(158), faceLen(2), CREAM);
   mouthCanvas.fillCircle(mouthCanvasXFromGlobal(182), mouthCanvasYFromGlobal(158), faceLen(2), CREAM);
-  drawMouthOverflowMaskOn(mouthCanvas, 0, 0);
   drawClosedMouthOnCanvas();
+}
+
+struct LipMaskPoint {
+  int x;
+  int y;
+};
+
+// User-approved closed manual mask boundary in mouthCanvas (x,y) pixels.
+static const LipMaskPoint kLipMaskBoundary[] = {
+    {9, 4}, {20, 4},
+    {21, 4}, {22, 5}, {23, 6}, {24, 6}, {25, 6},
+    {26, 7}, {27, 8}, {28, 8},
+    {29, 9}, {30, 9}, {31, 9}, {32, 9}, {33, 10},
+    {32, 11}, {31, 12}, {30, 13}, {29, 14}, {28, 15},
+    {27, 16}, {26, 17}, {25, 17}, {24, 18}, {23, 18},
+    {22, 19}, {21, 19}, {20, 19}, {19, 19}, {18, 19},
+    {17, 19}, {16, 19}, {15, 19}, {14, 19},
+    {13, 18}, {12, 18}, {11, 17}, {10, 16}, {9, 15},
+};
+
+constexpr size_t LIP_MASK_BOUNDARY_COUNT =
+    sizeof(kLipMaskBoundary) / sizeof(kLipMaskBoundary[0]);
+
+bool lipMaskPointInside(int x, int y, bool mirrored) {
+  bool inside = false;
+
+  for (size_t i = 0, j = LIP_MASK_BOUNDARY_COUNT - 1;
+       i < LIP_MASK_BOUNDARY_COUNT; j = i++) {
+    const int xi = mirrored ? (MOUTH_W - 1 - kLipMaskBoundary[i].x)
+                            : kLipMaskBoundary[i].x;
+    const int yi = kLipMaskBoundary[i].y;
+    const int xj = mirrored ? (MOUTH_W - 1 - kLipMaskBoundary[j].x)
+                            : kLipMaskBoundary[j].x;
+    const int yj = kLipMaskBoundary[j].y;
+
+    if ((yi > y) != (yj > y)) {
+      const float crossingX =
+          ((float)(xj - xi) * (float)(y - yi) / (float)(yj - yi)) + xi;
+      if ((float)x < crossingX) {
+        inside = !inside;
+      }
+    }
+  }
+
+  return inside;
+}
+
+bool lipMaskPointOnBoundary(int x, int y, bool mirrored) {
+  for (size_t i = 0; i < LIP_MASK_BOUNDARY_COUNT; i++) {
+    const int boundaryX = mirrored ? (MOUTH_W - 1 - kLipMaskBoundary[i].x)
+                                   : kLipMaskBoundary[i].x;
+    if (x == boundaryX && y == kLipMaskBoundary[i].y) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void mirrorLeftMouthHalfOnCanvas() {
+  uint16_t* buffer = mouthCanvas.getBuffer();
+  if (buffer == nullptr) {
+    return;
+  }
+
+  // The 76px canvas is mirrored from source columns x=0..37 onto x=38..75.
+  for (int y = 0; y < MOUTH_H; y++) {
+    for (int x = 0; x < 38; x++) {
+      buffer[(y * MOUTH_W) + (MOUTH_W - 1 - x)] = buffer[(y * MOUTH_W) + x];
+    }
+  }
+}
+
+void drawManualLipMasksOnCanvas() {
+  for (int y = 0; y < MOUTH_H; y++) {
+    for (int x = 0; x < MOUTH_W; x++) {
+      const bool originalBoundary = lipMaskPointOnBoundary(x, y, false);
+      const bool mirroredBoundary = lipMaskPointOnBoundary(x, y, true);
+      if (originalBoundary || mirroredBoundary) {
+        continue;
+      }
+
+      if (lipMaskPointInside(x, y, false) || lipMaskPointInside(x, y, true)) {
+        mouthCanvas.drawPixel(x, y, CREAM);
+      }
+    }
+  }
 }
 
 void setMouthLevel(int level) {
@@ -1106,6 +1191,12 @@ void setMouthLevel(int level) {
     drawClosedMouthOnCanvas();
   }
   drawNoseOverlayOnMouthCanvas();
+
+  if (quantized > 8) {
+    mirrorLeftMouthHalfOnCanvas();
+    drawManualLipMasksOnCanvas();
+  }
+
   tft.drawRGBBitmap(MOUTH_X, MOUTH_Y, mouthCanvas.getBuffer(), MOUTH_W, MOUTH_H);
   drawNoseOverlay();
 }

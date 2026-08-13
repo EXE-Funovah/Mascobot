@@ -132,24 +132,22 @@ constexpr bool ENABLE_SERVO_TRACKING = true;
 constexpr uint16_t TRACKING_UDP_PORT = 4210;
 constexpr uint32_t TRACKING_PACKET_STALE_MS = 250;
 constexpr uint32_t TRACKING_HOLD_LAST_GAZE_MS = 500;
+constexpr uint32_t TRACKING_AUTO_RESET_MS = 3000;
 constexpr uint32_t TRACKING_GAZE_MOVE_MS = 140;
 constexpr uint32_t TRACKING_LOG_INTERVAL_MS = 1000;
 constexpr uint32_t HEARTBEAT_LOG_INTERVAL_MS = 2000;
 constexpr int TRACKING_MAX_GAZE_OFFSET = 24;
 constexpr int SERVO_CENTER_ANGLE = 90;
-constexpr int SERVO_TRACKING_MIN_ANGLE = 45;
-constexpr int SERVO_TRACKING_MAX_ANGLE = 135;
-constexpr uint32_t SERVO_MOVE_INTERVAL_MS = 30;
-constexpr int SERVO_STEP_DEGREES = 2;
-constexpr float SERVO_TRACKING_ALPHA = 0.10f;
+constexpr int SERVO_TRACKING_MIN_ANGLE = 25;
+constexpr int SERVO_TRACKING_MAX_ANGLE = 155;
+constexpr uint32_t SERVO_MOVE_INTERVAL_MS = 20;
+constexpr int SERVO_STEP_DEGREES = 3;
+constexpr float SERVO_TRACKING_ALPHA = 0.25f;
 constexpr float SERVO_CENTER_DEADBAND_NORM = 0.08f;
 constexpr float SERVO_TRACKING_CONFIDENCE_MIN = 0.35f;
 constexpr int SERVO_TARGET_DEADBAND_DEGREES = 1;
-constexpr float SERVO_TRACKING_GAIN = 1.75f;
-constexpr float SERVO_TRACKING_GAIN_NEAR = 1.10f;
-constexpr float SERVO_TRACKING_GAIN_FAR = 2.00f;
-constexpr float SERVO_FACE_SIZE_NEAR = 0.42f;
-constexpr float SERVO_FACE_SIZE_FAR = 0.16f;
+// Follow the rendered eye position, amplified for a pronounced head turn.
+constexpr float SERVO_EYE_TO_HEAD_GAIN = 3.00f;
 constexpr bool SERVO_TRACKING_INVERT = false;
 const IPAddress SCREEN_STATIC_IP(192, 168, 1, 50);
 const IPAddress SCREEN_GATEWAY_IP(192, 168, 1, 1);
@@ -252,6 +250,7 @@ struct TrackingState {
 };
 
 TrackingState g_tracking;
+bool trackingAutoResetApplied = false;
 void resetLiveAudioQueue();
 
 bool tryLockLiveSocket(TickType_t timeoutTicks = pdMS_TO_TICKS(20)) {
@@ -370,11 +369,10 @@ void retargetServoFromTracking(uint32_t now) {
     return;
   }
 
-  if (g_tracking.confidence < SERVO_TRACKING_CONFIDENCE_MIN) {
-    return;
-  }
-
-  float xNorm = g_tracking.xNorm;
+  // Use the same smoothed gaze offset that is rendered into both eyes.
+  // This keeps the servo synchronized with the visible face movement.
+  float xNorm = static_cast<float>(currentGazeOffset) /
+                static_cast<float>(max(1, TRACKING_MAX_GAZE_OFFSET));
   if (SERVO_TRACKING_INVERT) {
     xNorm = -xNorm;
   }
@@ -383,18 +381,7 @@ void retargetServoFromTracking(uint32_t now) {
     xNorm = 0.0f;
   }
 
-  float dynamicGain = SERVO_TRACKING_GAIN;
-  const float sizeNorm = constrain(g_tracking.sizeNorm, 0.0f, 1.0f);
-  if (sizeNorm > 0.0f && SERVO_FACE_SIZE_NEAR > SERVO_FACE_SIZE_FAR) {
-    const float nearWeight =
-        constrain((sizeNorm - SERVO_FACE_SIZE_FAR) / (SERVO_FACE_SIZE_NEAR - SERVO_FACE_SIZE_FAR),
-                  0.0f,
-                  1.0f);
-    dynamicGain =
-        SERVO_TRACKING_GAIN_FAR + ((SERVO_TRACKING_GAIN_NEAR - SERVO_TRACKING_GAIN_FAR) * nearWeight);
-  }
-
-  xNorm = constrain(xNorm * dynamicGain, -1.0f, 1.0f);
+  xNorm = constrain(xNorm * SERVO_EYE_TO_HEAD_GAIN, -1.0f, 1.0f);
 
   if (!servoFilterPrimed) {
     servoFilteredXNorm = xNorm;
@@ -456,6 +443,34 @@ void retargetGaze(int targetOffset, uint32_t now) {
   gazeFromOffset = currentGazeOffset;
   gazeTargetOffset = constrained;
   gazeMoveStartMs = now;
+}
+
+void resetTrackingPoseIfLost(uint32_t now) {
+  const bool packetFresh =
+      g_tracking.seenPacket && (now - g_tracking.lastPacketMs <= TRACKING_PACKET_STALE_MS);
+  const bool trackingVisible = packetFresh && g_tracking.visible;
+
+  if (trackingVisible) {
+    trackingAutoResetApplied = false;
+    return;
+  }
+
+  if (trackingAutoResetApplied || g_tracking.lastVisibleMs == 0 ||
+      now - g_tracking.lastVisibleMs < TRACKING_AUTO_RESET_MS) {
+    return;
+  }
+
+  trackingAutoResetApplied = true;
+
+  // Smoothly return both actuators to neutral after a sustained tracking loss.
+  retargetGaze(0, now);
+  servoTargetAngle = SERVO_CENTER_ANGLE;
+  servoFilteredXNorm = 0.0f;
+  servoFilterPrimed = true;
+
+  Serial.printf("[TRACK] auto-reset pose after %lu ms: eyes=0 servo=%d\n",
+                static_cast<unsigned long>(now - g_tracking.lastVisibleMs),
+                SERVO_CENTER_ANGLE);
 }
 
 void stepGazeMotion(uint32_t now, uint32_t moveMs) {
@@ -2366,6 +2381,8 @@ void advanceTrackingGaze(uint32_t now) {
     advanceGazeDemo(now);
     return;
   }
+
+  resetTrackingPoseIfLost(now);
 
   const bool packetFresh =
       g_tracking.seenPacket && (now - g_tracking.lastPacketMs <= TRACKING_PACKET_STALE_MS);
